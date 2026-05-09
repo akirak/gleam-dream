@@ -26,6 +26,6 @@ packages = [
 [requirements]
 dream = { path = "../.." }
 dream_http_client = { path = "../../modules/http_client" }
-gleam_http = { version = ">= 4.0.0 and < 5.0.0" }
-gleam_stdlib = { version = ">= 0.44.0 and < 2.0.0" }
+gleam_http = { version = ">= 4.3.0 and < 5.0.0" }
+gleam_stdlib = { version = ">= 1.0.0 and < 2.0.0" }
 mist = { version = ">= 6.0.3 and < 7.0.0" }
