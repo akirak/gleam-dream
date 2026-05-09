@@ -10,13 +10,19 @@ import dream/http/cookie.{type Cookie, Cookie, Lax, None, Strict}
 import dream/http/header.{type Header, header_name, header_value}
 import dream/http/response.{type Response, Bytes as DreamBytes, Stream, Text}
 import gleam/bytes_tree
+import gleam/erlang/process.{type Subject}
+import gleam/http/request as http_request
 import gleam/http/response as http_response
 import gleam/int
 import gleam/list
-import gleam/option
+import gleam/option.{type Option, None as OptionNone, Some as OptionSome}
 import gleam/string
 import gleam/yielder
-import mist.{type ResponseData, Bytes as MistBytes, Chunked}
+import mist.{type Connection, type ResponseData, Bytes as MistBytes, Chunked}
+
+type ChunkMessage {
+  SendNextChunk(Subject(ChunkMessage))
+}
 
 /// Convert Dream response to Mist response format
 ///
@@ -50,6 +56,20 @@ import mist.{type ResponseData, Bytes as MistBytes, Chunked}
 /// // Mist server sends mist_resp to client
 /// ```
 pub fn convert(dream_resp: Response) -> http_response.Response(ResponseData) {
+  do_convert(dream_resp, OptionNone)
+}
+
+pub fn convert_with_request(
+  dream_resp: Response,
+  mist_req: http_request.Request(Connection),
+) -> http_response.Response(ResponseData) {
+  do_convert(dream_resp, OptionSome(mist_req))
+}
+
+fn do_convert(
+  dream_resp: Response,
+  maybe_mist_req: Option(http_request.Request(Connection)),
+) -> http_response.Response(ResponseData) {
   // Status is now a plain Int
   let status_code = dream_resp.status
 
@@ -66,25 +86,58 @@ pub fn convert(dream_resp: Response) -> http_response.Response(ResponseData) {
     option.None -> headers_with_cookies
   }
 
-  // Convert body based on ResponseBody variant
-  let response_data = case dream_resp.body {
-    Text(text) -> MistBytes(bytes_tree.from_string(text))
-
-    DreamBytes(bytes) -> MistBytes(bytes_tree.from_bit_array(bytes))
-
-    Stream(stream) -> {
-      let byte_stream =
-        stream
-        |> yielder.map(bytes_tree.from_bit_array)
-      Chunked(byte_stream)
-    }
-  }
-
-  let resp_with_body =
+  let resp_with_headers =
     http_response.new(status_code)
-    |> http_response.set_body(response_data)
+    |> http_response.set_body(MistBytes(bytes_tree.new()))
+    |> set_all_headers(headers_with_content_type, _)
 
-  set_all_headers(headers_with_content_type, resp_with_body)
+  // Convert body based on ResponseBody variant
+  case dream_resp.body {
+    Text(text) ->
+      resp_with_headers
+      |> http_response.set_body(MistBytes(bytes_tree.from_string(text)))
+
+    DreamBytes(bytes) ->
+      resp_with_headers
+      |> http_response.set_body(MistBytes(bytes_tree.from_bit_array(bytes)))
+
+    Stream(stream) ->
+      case maybe_mist_req {
+        OptionSome(mist_req) ->
+          mist.chunked(
+            request: mist_req,
+            response: resp_with_headers,
+            init: fn(subject) {
+              process.send(subject, SendNextChunk(subject))
+              stream
+            },
+            loop: send_next_chunk,
+          )
+        OptionNone -> {
+          let _ = stream
+          resp_with_headers
+          |> http_response.set_body(Chunked)
+        }
+      }
+  }
+}
+
+fn send_next_chunk(
+  stream: yielder.Yielder(BitArray),
+  message: ChunkMessage,
+  connection: Connection,
+) -> mist.ChunkNext(yielder.Yielder(BitArray)) {
+  case message {
+    SendNextChunk(subject) ->
+      case yielder.step(stream) {
+        yielder.Next(chunk, next_stream) -> {
+          let _ = mist.send_chunk(connection, chunk)
+          process.send(subject, SendNextChunk(subject))
+          mist.chunk_continue(next_stream)
+        }
+        yielder.Done -> mist.chunk_stop()
+      }
+  }
 }
 
 fn convert_header_to_tuple(header: Header) -> #(String, String) {

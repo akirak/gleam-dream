@@ -114,7 +114,7 @@ fn create_request_handler(
             cookies: [],
             content_type: option.Some("text/plain; charset=utf-8"),
           )
-        mist_response.convert(dream_response)
+        mist_response.convert_with_request(dream_response, mist_request)
       }
     }
 
@@ -167,9 +167,11 @@ fn handle_routed_request(
         option.Some(perform_upgrade) ->
           case dream_response.status {
             200 -> perform_upgrade(extract_dream_headers(dream_response))
-            _ -> mist_response.convert(dream_response)
+            _ ->
+              mist_response.convert_with_request(dream_response, mist_request)
           }
-        option.None -> mist_response.convert(dream_response)
+        option.None ->
+          mist_response.convert_with_request(dream_response, mist_request)
       }
     }
     Error(response) -> response

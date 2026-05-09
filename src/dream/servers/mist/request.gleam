@@ -25,7 +25,7 @@ import gleam/list
 import gleam/option
 import gleam/result
 import gleam/string
-import mist.{type Connection, type IpAddress, get_client_info}
+import mist.{type Connection, get_connection_info, ip_address_to_string}
 
 /// Generate a simple request ID
 ///
@@ -104,11 +104,12 @@ pub fn convert_metadata(
     |> option.from_result
 
   // Get client info
-  let client_info = get_client_info(mist_req.body)
+  let client_info = get_connection_info(mist_req.body)
   let remote_address = case client_info {
     Ok(info) -> {
-      let ip_address: IpAddress = info.ip_address
-      format_ip_address_value(ip_address) |> option.Some
+      info.ip_address
+      |> ip_address_to_string
+      |> option.Some
     }
     Error(_) -> option.None
   }
@@ -156,24 +157,4 @@ fn convert_method(http_method: HttpMethod) -> Method {
 
 fn convert_header(header: #(String, String)) -> Header {
   Header(name: header.0, value: header.1)
-}
-
-fn format_ip_address_value(ip_address: IpAddress) -> String {
-  case ip_address {
-    mist.IpV4(a, b, c, d) ->
-      string.join(
-        [
-          int.to_string(a),
-          ".",
-          int.to_string(b),
-          ".",
-          int.to_string(c),
-          ".",
-          int.to_string(d),
-        ],
-        "",
-      )
-    mist.IpV6(..) -> "::1"
-    // Simplified for IPv6
-  }
 }
