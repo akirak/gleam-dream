@@ -23,6 +23,7 @@ import dream_http_client_test
 import gleam/erlang/process
 import gleam/http
 import gleam/list
+import gleam/yielder
 import gleeunit/should
 
 fn mock_request(path: String) -> client.ClientRequest {
@@ -184,7 +185,7 @@ pub fn five_concurrent_streams_from_expired_callers_test() {
   let end_subject = process.new_subject()
   let count = 5
 
-  list.each(list.range(1, count), fn(i) {
+  list.each(yielder.range(1, count), fn(i) {
     let _pid =
       process.spawn_unlinked(fn() {
         let request =
