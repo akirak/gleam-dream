@@ -32,10 +32,12 @@
 //// values. Use `get_required*` functions for values that must be present, and
 //// `get*` functions for optional values.
 
-import dot_env
 import envoy
 import gleam/int
+import gleam/list
 import gleam/result
+import gleam/string
+import simplifile
 
 /// Load `.env` file from the default location
 ///
@@ -58,8 +60,7 @@ import gleam/result
 /// config.load_dotenv()
 /// ```
 pub fn load_dotenv() -> Result(Nil, String) {
-  let _ = dot_env.load_default()
-  Ok(Nil)
+  load_dotenv_from(".env")
 }
 
 /// Load `.env` file from a specific path
@@ -84,9 +85,44 @@ pub fn load_dotenv() -> Result(Nil, String) {
 /// config.load_dotenv_from("/etc/myapp/.env")
 /// ```
 pub fn load_dotenv_from(path: String) -> Result(Nil, String) {
-  let opts = dot_env.new_with_path(path)
-  let _ = dot_env.load(opts)
-  Ok(Nil)
+  case simplifile.read(path) {
+    Ok(content) -> load_dotenv_content(content)
+    Error(simplifile.Enoent) -> Ok(Nil)
+    Error(error) -> Error(simplifile.describe_error(error))
+  }
+}
+
+fn load_dotenv_content(content: String) -> Result(Nil, String) {
+  content
+  |> string.split(on: "\n")
+  |> list.try_each(parse_dotenv_line)
+}
+
+fn parse_dotenv_line(line: String) -> Result(Nil, String) {
+  let line = string.trim(line)
+
+  case line == "" || string.starts_with(line, "#") {
+    True -> Ok(Nil)
+    False ->
+      case string.split_once(line, "=") {
+        Ok(#(name, value)) -> {
+          envoy.set(string.trim(name), trim_quotes(string.trim(value)))
+          Ok(Nil)
+        }
+        Error(_) -> Error("Invalid .env line: " <> line)
+      }
+  }
+}
+
+fn trim_quotes(value: String) -> String {
+  case string.starts_with(value, "\"") && string.ends_with(value, "\"") {
+    True -> {
+      value
+      |> string.drop_start(1)
+      |> string.drop_end(1)
+    }
+    False -> value
+  }
 }
 
 /// Get a required environment variable
